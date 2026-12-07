@@ -235,8 +235,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_listen_trip_route: { Args: { _topic: string }; Returns: boolean }
       current_trip_id: { Args: Record<PropertyKey, never>; Returns: string }
+      delete_route_stop: {
+        Args: { _stop_id: string; _trip_id: string }
+        Returns: undefined
+      }
       find_trip_by_code: { Args: { _code: string }; Returns: string }
+      ring_route_trip: { Args: { _trip_id: string }; Returns: undefined }
+      save_route_stop: {
+        Args: { _before_id?: string; _stop: Json; _trip_id: string }
+        Returns: string
+      }
     }
     Enums: {
       [_ in never]: never

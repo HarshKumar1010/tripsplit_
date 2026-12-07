@@ -15,6 +15,13 @@
       "when": 1796660019329,
       "tag": "0001_scope_trip_access",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796663480013,
+      "tag": "0002_collaborative_route",
+      "breakpoints": true
     }
   ]
 }

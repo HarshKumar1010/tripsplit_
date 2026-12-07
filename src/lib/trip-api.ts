@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
 import { equalSplit, genJoinCode, type Expense, type Member, type Split } from "./money";
+import type { TravelMode } from "./route-stops";
 
 export type Trip = { id: string; name: string; origin: string; destination: string; start_date: string; end_date: string; base_currency: string; join_code: string; status: string };
 export type Stop = { id: string; trip_id: string; order_index: number; city_name: string; arrival_datetime: string | null; departure_datetime: string | null; stay_duration: string | null; notes: string | null; travel_mode_to_next: string | null };
@@ -83,11 +84,24 @@ export async function setTripStatus(tripId: string, status: "active" | "closed")
   check(await db(tripId).from("trips").update({ status }).eq("id", tripId));
 }
 
-export async function saveStop(stop: Omit<Stop, "id"> & { id?: string }) {
-  if (stop.id) check(await db(stop.trip_id).from("stops").update(stop).eq("id", stop.id));
-  else check(await db(stop.trip_id).from("stops").insert(stop));
+export async function saveStop(stop: Omit<Stop, "id" | "order_index"> & { id?: string }, beforeId: string | null = null) {
+  check(await db(stop.trip_id).rpc("save_route_stop", { _trip_id: stop.trip_id, _stop: stop, ... (beforeId ? { _before_id: beforeId } : {}) }));
 }
-export async function deleteStop(tripId: string, id: string) { check(await db(tripId).from("stops").delete().eq("id", id)); }
+export async function deleteStop(tripId: string, id: string) {
+  check(await db(tripId).rpc("delete_route_stop", { _trip_id: tripId, _stop_id: id }));
+}
+export async function setTravelMode(tripId: string, id: string, mode: TravelMode) {
+  must(await db(tripId).from("stops").update({ travel_mode_to_next: mode }).eq("id", id).select("id").single());
+}
+
+/** Private topic is the same unguessable trip-link capability as the data API. No row payloads are broadcast. */
+export function subscribeRoute(tripId: string, onChange: () => void, onStatus: (status: string) => void) {
+  const client = db(tripId);
+  const channel = client.channel(`trip-route:${tripId}`, { config: { private: true } })
+    .on("broadcast", { event: "route_changed" }, onChange)
+    .subscribe(onStatus);
+  return () => { void client.removeChannel(channel); };
+}
 
 export async function addExpense(tripId: string, e: Omit<Expense, "id" | "splits">, splits: Split[]) {
   const row = must(await db(tripId).from("expenses").insert({ trip_id: tripId, ...e }).select().single());
@@ -107,7 +121,11 @@ export async function createDemoTrip(): Promise<string> {
     { trip_id: trip.id, name: "Karan", role: "member", joined_at: d(1, 6) },
     { trip_id: trip.id, name: "Neha", role: "member", joined_at: d(4, 8) },
   ]).select());
-  const id = (n: string) => ms.find((x) => x.name === n)!.id;
+  const id = (n: string) => {
+    const member = ms.find((x) => x.name === n);
+    if (!member) throw new Error("Demo member not found");
+    return member.id;
+  };
   check(await c.from("stops").insert([
     { trip_id: trip.id, order_index: 0, city_name: "Delhi", departure_datetime: d(1, 6), stay_duration: "Start", notes: "Meet at Connaught Place", travel_mode_to_next: "car" },
     { trip_id: trip.id, order_index: 1, city_name: "Jaipur", arrival_datetime: d(1, 12), departure_datetime: d(3, 9), stay_duration: "2 nights", notes: "Amber Fort, Hawa Mahal", travel_mode_to_next: "car" },

@@ -32,5 +32,8 @@ use the editor.
 ## Project rules
 - No user accounts: trips are opened by link/join code; RLS scopes every row to the trip id the caller presents. Why: frictionless access was a product requirement.
 - Money is stored and computed as integer paise (`src/lib/money.ts`); never floats. Why: exact settlement.
-- Data access runs from the browser via the Supabase client in `src/lib/trip-api.ts`; each request goes through a per-trip client sending `x-trip-id`; RLS only matches that trip (`current_trip_id()`), joins resolve codes via `find_trip_by_code` RPC. Live updates are 5s polling because realtime cannot carry the header.
+- Data access runs from the browser via per-trip clients in `src/lib/trip-api.ts` sending `x-trip-id`; RLS matches `current_trip_id()`, and joins resolve codes via RPC. Why: trip links remain the access capability without accounts.
+- Route inserts/deletes use trip-row-locked, RLS-scoped RPCs with an anchor stop ID, never client-side index shifts. Why: concurrent edits must preserve a consistent sequence.
+- Route updates use data-free private broadcast doorbells authorized by the unguessable trip-ID topic, subscribed once per mounted route with cleanup and debounced invalidation; 5s polling remains for fallback and other tabs. Why: websocket authorization cannot carry the HTTP trip header.
+- Shared route ordering and mode values live in `src/lib/route-stops.ts`; realtime subscription lifecycle lives in `src/hooks/use-route-realtime.ts`. Why: isolate sequence rules and channel cleanup from presentation.
 - "Current member" is a per-trip localStorage preference only, not a security boundary.
