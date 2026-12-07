@@ -69,13 +69,13 @@ function MembersSheet({ data, refresh, isAdmin }: TabProps & { isAdmin: boolean 
                   <p className="text-xs text-muted-foreground">Joined {fmtDateTime(m.joined_at)}{m.left_at ? ` · Left ${fmtDateTime(m.left_at)}` : ""}</p>
                 </div>
                 {isAdmin && m.role !== "admin" && (m.left_at
-                  ? <Button size="sm" variant="ghost" onClick={() => attempt(() => markLeft(m.id, null), `${m.name} is back on the trip`, refresh)}><Undo2 /> Rejoin</Button>
+                  ? <Button size="sm" variant="ghost" onClick={() => attempt(() => markLeft(data.trip.id, m.id, null), `${m.name} is back on the trip`, refresh)}><Undo2 /> Rejoin</Button>
                   : <Button size="sm" variant="outline" onClick={() => setLeaving(leaving === m.id ? null : m.id)}><LogOut /> Left trip</Button>)}
               </div>
               {leaving === m.id && (
                 <div className="mt-3 flex items-end gap-2">
                   <div className="grid flex-1 gap-1"><Label className="text-xs">Exit date & time</Label><Input type="datetime-local" value={leftAt} onChange={(e) => setLeftAt(e.target.value)} /></div>
-                  <Button size="sm" variant="destructive" onClick={() => { setLeaving(null); attempt(() => markLeft(m.id, leftAt), `${m.name} marked as left`, refresh); }}>Confirm</Button>
+                  <Button size="sm" variant="destructive" onClick={() => { setLeaving(null); attempt(() => markLeft(data.trip.id, m.id, leftAt), `${m.name} marked as left`, refresh); }}>Confirm</Button>
                 </div>
               )}
             </div>

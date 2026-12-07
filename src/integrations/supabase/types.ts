@@ -235,7 +235,8 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      current_trip_id: { Args: Record<PropertyKey, never>; Returns: string }
+      find_trip_by_code: { Args: { _code: string }; Returns: string }
     }
     Enums: {
       [_ in never]: never

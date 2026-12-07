@@ -41,7 +41,7 @@ export function ExpensesTab(props: TabProps) {
                 </div>
                 <div className="flex items-center gap-1">
                   <span className="font-bold tabular-nums">{formatMoney(e.amount_paise, cur)}</span>
-                  <Button size="icon" variant="ghost" aria-label="Delete expense" onClick={() => attempt(() => deleteExpense(e.id), "Expense deleted", refresh)}><Trash2 /></Button>
+                  <Button size="icon" variant="ghost" aria-label="Delete expense" onClick={() => attempt(() => deleteExpense(data.trip.id, e.id), "Expense deleted", refresh)}><Trash2 /></Button>
                 </div>
               </Card>
             );

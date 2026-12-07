@@ -8,6 +8,13 @@
       "when": 1796659318458,
       "tag": "0000_create_tripsplit",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796660019329,
+      "tag": "0001_scope_trip_access",
+      "breakpoints": true
     }
   ]
 }

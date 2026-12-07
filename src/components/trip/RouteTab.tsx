@@ -33,7 +33,7 @@ export function RouteTab({ data, refresh }: TabProps) {
                     </div>
                     <div className="flex">
                       <Button size="icon" variant="ghost" aria-label="Edit stop" onClick={() => setEditing(s)}><Pencil /></Button>
-                      <Button size="icon" variant="ghost" aria-label="Delete stop" onClick={() => attempt(() => deleteStop(s.id), "Stop removed", refresh)}><Trash2 /></Button>
+                      <Button size="icon" variant="ghost" aria-label="Delete stop" onClick={() => attempt(() => deleteStop(data.trip.id, s.id), "Stop removed", refresh)}><Trash2 /></Button>
                     </div>
                   </div>
                 </Card>

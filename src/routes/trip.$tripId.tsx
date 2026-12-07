@@ -2,7 +2,6 @@ import { createFileRoute, Link, useRouter, type ErrorComponentProps } from "@tan
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Route as RouteIcon, Receipt, Scale, PieChart } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
 import { getMe, loadTrip } from "@/lib/trip-api";
 import { TripHeader } from "@/components/trip/TripHeader";
 import { RouteTab } from "@/components/trip/RouteTab";
@@ -10,7 +9,7 @@ import { ExpensesTab } from "@/components/trip/ExpensesTab";
 import { BalancesTab, SettlementTab } from "@/components/trip/BalancesTab";
 import { Button } from "@/components/ui/button";
 
-export const tripQuery = (tripId: string) => queryOptions({ queryKey: ["trip", tripId], queryFn: () => loadTrip(tripId) });
+export const tripQuery = (tripId: string) => queryOptions({ queryKey: ["trip", tripId], queryFn: () => loadTrip(tripId), refetchInterval: 5000 });
 
 type Tab = "route" | "expenses" | "balances" | "settle";
 const TABS: { id: Tab; label: string; icon: typeof RouteIcon }[] = [
@@ -22,6 +21,7 @@ const TABS: { id: Tab; label: string; icon: typeof RouteIcon }[] = [
 
 export const Route = createFileRoute("/trip/$tripId")({
   validateSearch: (s: Record<string, unknown>): { tab?: Tab } => (TABS.some((t) => t.id === s["tab"]) ? { tab: s["tab"] as Tab } : {}),
+  ssr: false,
   loader: ({ context, params }) => context.queryClient.ensureQueryData(tripQuery(params.tripId)),
   head: ({ loaderData }) => ({
     meta: [
@@ -58,15 +58,6 @@ function TripPage() {
   const [meId, setMeId] = useState<string | null>(null);
 
   useEffect(() => { setMeId(getMe(tripId)); }, [tripId]);
-  useEffect(() => {
-    const refresh = () => qc.invalidateQueries({ queryKey: ["trip", tripId] });
-    const ch = supabase.channel(`trip-${tripId}`);
-    for (const table of ["trips", "trip_members", "stops", "expenses", "expense_splits"]) {
-      ch.on("postgres_changes", { event: "*", schema: "public", table }, refresh);
-    }
-    ch.subscribe();
-    return () => { supabase.removeChannel(ch); };
-  }, [tripId, qc]);
 
   const me = data.members.find((m) => m.id === meId) ?? data.members.find((m) => m.role === "admin") ?? null;
   const ctx = { data, me, refresh: () => qc.invalidateQueries({ queryKey: ["trip", tripId] }) };
