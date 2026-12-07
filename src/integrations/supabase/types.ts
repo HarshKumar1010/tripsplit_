@@ -235,6 +235,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      can_listen_trip_expenses: { Args: { _topic: string }; Returns: boolean }
       can_listen_trip_route: { Args: { _topic: string }; Returns: boolean }
       current_trip_id: { Args: Record<PropertyKey, never>; Returns: string }
       delete_route_stop: {
@@ -242,9 +243,14 @@ export type Database = {
         Returns: undefined
       }
       find_trip_by_code: { Args: { _code: string }; Returns: string }
+      ring_expense_trip: { Args: { _trip_id: string }; Returns: undefined }
       ring_route_trip: { Args: { _trip_id: string }; Returns: undefined }
       save_route_stop: {
         Args: { _before_id?: string; _stop: Json; _trip_id: string }
+        Returns: string
+      }
+      save_trip_expense: {
+        Args: { _expense: Json; _splits: Json; _trip_id: string }
         Returns: string
       }
     }

@@ -1,26 +1,24 @@
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { computeBalances, formatMoney, settle } from "@/lib/money";
+import { Badge } from "@/components/ui/badge";
+import { formatMoney } from "@/lib/money";
+import { computeBalances, settle } from "@/lib/settlementEngine";
 import { CATEGORIES } from "./ExpensesTab";
 import type { TabProps } from "./types";
 
-export function BalancesTab({ data }: TabProps) {
+export function BalancesTab({ data, live }: TabProps & { live?: boolean }) {
   const cur = data.trip.base_currency;
   const rows = computeBalances(data.members, data.expenses);
-  const max = Math.max(1, ...rows.map((r) => Math.abs(r.net)));
   return (
     <div>
-      <h2 className="mb-1 text-lg font-bold">Balances</h2>
-      <p className="mb-4 text-sm text-muted-foreground">Green is owed money, red owes money.</p>
+      <div className="mb-5 flex items-center gap-2"><h2 className="text-lg font-bold">Balances</h2><Badge variant="outline" className={live ? "text-success" : "text-muted-foreground"}>{live ? "Live" : "Syncing"}</Badge></div>
       <div className="grid gap-3 sm:grid-cols-2">
         {rows.map((r) => (
           <Card key={r.member.id} className="p-4">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-              <p className="truncate font-bold">{r.member.name}{r.member.left_at && <span className="ml-2 text-xs font-normal text-muted-foreground">left trip</span>}</p>
-              <p className={`font-extrabold tabular-nums ${r.net > 0 ? "text-success" : r.net < 0 ? "text-destructive" : "text-muted-foreground"}`}>{r.net > 0 ? "+" : ""}{formatMoney(r.net, cur)}</p>
-            </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${r.net >= 0 ? "bg-success" : "bg-destructive"}`} style={{ width: `${(Math.abs(r.net) / max) * 100}%` }} /></div>
-            <p className="mt-2 text-xs text-muted-foreground">Paid {formatMoney(r.paid, cur)} · Share {formatMoney(r.share, cur)}</p>
+            <p className="break-words font-bold">{r.member.name}{r.member.left_at && <span className="ml-2 text-xs font-normal text-muted-foreground">left trip</span>}</p>
+            <p className="mt-4 text-xs text-muted-foreground">Net Balance</p>
+            <p className={`mt-1 break-words font-extrabold tabular-nums ${r.net > 0 ? "text-success" : r.net < 0 ? "text-destructive" : "text-muted-foreground"}`}>{r.net > 0 ? "+" : ""}{formatMoney(r.net, cur)} <span className="text-sm font-medium">{r.net > 0 ? "owed to you" : r.net < 0 ? "you owe" : "settled"}</span></p>
+            <dl className="mt-4 grid grid-cols-2 gap-3 border-t pt-3 text-xs"><div><dt className="text-muted-foreground">Total Paid</dt><dd className="mt-1 break-words text-sm font-semibold tabular-nums">{formatMoney(r.paid, cur)}</dd></div><div><dt className="text-muted-foreground">Total Share Consumed</dt><dd className="mt-1 break-words text-sm font-semibold tabular-nums">{formatMoney(r.share, cur)}</dd></div></dl>
           </Card>
         ))}
       </div>
@@ -36,7 +34,7 @@ export function SettlementTab({ data }: TabProps) {
   const transfers = settle(rows.map((r) => ({ id: r.member.id, net: r.net })));
   const name = (id: string) => data.members.find((m) => m.id === id)?.name ?? "?";
   const total = data.expenses.reduce((a, e) => a + e.amount_paise, 0);
-  const byCat = Object.keys(CATEGORIES).map((c, i) => ({ c, color: CHART[i]!, v: data.expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount_paise, 0) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
+  const byCat = Object.keys(CATEGORIES).map((c, i) => ({ c, color: CHART[i] ?? "var(--chart-1)", v: data.expenses.filter((e) => e.category === c).reduce((a, e) => a + e.amount_paise, 0) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v);
   const maxShare = Math.max(1, ...rows.map((r) => r.share));
   return (
     <div className="grid gap-6 lg:grid-cols-2">

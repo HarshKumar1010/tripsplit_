@@ -1,0 +1,104 @@
+export type Member = { id: string; name: string; joined_at: string; left_at: string | null; role: string; is_active: boolean };
+export type Split = { member_id: string; share_paise: number };
+export type Expense = {
+  id: string; title: string; amount_paise: number; category: string; expense_date: string;
+  paid_by_member_id: string; split_type: string; is_upfront_fixed: boolean; splits: Split[];
+};
+export type Transfer = { from: string; to: string; amount: number };
+
+/** Decimal parsing without binary floating-point multiplication or silent rounding. */
+export function toPaise(input: string): number {
+  const match = /^(\d+)(?:\.(\d{0,2}))?$/.exec(input.trim());
+  if (!match) return NaN;
+  const value = BigInt(match[1] ?? "0") * 100n + BigInt((match[2] ?? "").padEnd(2, "0"));
+  return value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : NaN;
+}
+
+function assertPaise(amount: number) {
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error("Invalid integer money amount");
+}
+
+export function membersPresentAt(members: Member[], at: string): Member[] {
+  const time = new Date(at).getTime();
+  return members.filter((m) => new Date(m.joined_at).getTime() <= time && (m.left_at === null || new Date(m.left_at).getTime() >= time));
+}
+
+/** Manual overrides are a presentation preference, not an access-control boundary. */
+export function selectParticipants(members: Member[], at: string, overrides: Record<string, boolean>, isAdmin: boolean): Member[] {
+  const eligible = new Set(membersPresentAt(members, at).map((m) => m.id));
+  return members.filter((m) => eligible.has(m.id) ? overrides[m.id] !== false : isAdmin && overrides[m.id] === true);
+}
+
+export function defaultExpenseDate(start: string, end: string, localNow: string): string {
+  const day = localNow.slice(0, 10);
+  return `${day < start ? start : day > end ? end : day}T${localNow.slice(11, 16)}`;
+}
+
+export function exclusionBadge(member: Member, at: string, start: string): string | null {
+  if (membersPresentAt([member], at).length) return null;
+  const joining = new Date(member.joined_at).getTime() > new Date(at).getTime();
+  const instant = new Date(joining ? member.joined_at : member.left_at ?? at);
+  const localDay = `${instant.getFullYear()}-${String(instant.getMonth() + 1).padStart(2, "0")}-${String(instant.getDate()).padStart(2, "0")}`;
+  const day = Math.floor((Date.parse(localDay) - Date.parse(start)) / 86400000) + 1;
+  return `${joining ? "Joined" : "Left"} Day ${day}`;
+}
+
+/** First N participants receive one extra paise; ordering is stable. */
+export function equalSplit(amount: number, memberIds: string[]): Split[] {
+  assertPaise(amount);
+  if (new Set(memberIds).size !== memberIds.length) throw new Error("Duplicate participants");
+  if (!memberIds.length) {
+    if (amount > 0) throw new Error("Pick at least one participant");
+    return [];
+  }
+  const base = Math.floor(amount / memberIds.length);
+  const remainder = amount % memberIds.length;
+  return memberIds.map((id, i) => ({ member_id: id, share_paise: base + (i < remainder ? 1 : 0) }));
+}
+
+export function exactAllocation(amount: number, memberIds: string[], inputs: Record<string, string>) {
+  const splits = memberIds.map((id) => ({ member_id: id, share_paise: toPaise(inputs[id] || "0") }));
+  const total = splits.reduce((sum, s) => sum + s.share_paise, 0);
+  const remaining = amount - total;
+  const valid = Number.isSafeInteger(amount) && amount > 0 && memberIds.length > 0 && new Set(memberIds).size === memberIds.length && splits.every((s) => Number.isSafeInteger(s.share_paise) && s.share_paise >= 0) && Number.isSafeInteger(total) && remaining === 0;
+  return { splits, total, remaining, valid };
+}
+
+export function computeBalances(members: Member[], expenses: Expense[]) {
+  const map = new Map(members.map((m) => [m.id, { paid: 0, share: 0 }]));
+  for (const e of expenses) {
+    assertPaise(e.amount_paise);
+    const payer = map.get(e.paid_by_member_id);
+    if (payer) payer.paid += e.amount_paise;
+    for (const split of e.splits) {
+      assertPaise(split.share_paise);
+      const member = map.get(split.member_id);
+      if (member) member.share += split.share_paise;
+    }
+  }
+  return members.map((member) => {
+    const row = map.get(member.id) ?? { paid: 0, share: 0 };
+    assertPaise(row.paid); assertPaise(row.share);
+    return { member, ...row, net: row.paid - row.share };
+  });
+}
+
+/** Greedy largest-debtor/largest-creditor matching, removing circular debts. */
+export function settle(nets: { id: string; net: number }[]): Transfer[] {
+  if (nets.some((n) => !Number.isSafeInteger(n.net)) || nets.reduce((sum, n) => sum + n.net, 0) !== 0) throw new Error("Balances must sum to zero");
+  const creditors = nets.filter((n) => n.net > 0).map((n) => ({ ...n }));
+  const debtors = nets.filter((n) => n.net < 0).map((n) => ({ id: n.id, net: -n.net }));
+  const transfers: Transfer[] = [];
+  const largestFirst = (a: { id: string; net: number }, b: { id: string; net: number }) => b.net - a.net || a.id.localeCompare(b.id);
+  while (creditors.length && debtors.length) {
+    creditors.sort(largestFirst); debtors.sort(largestFirst);
+    const creditor = creditors[0], debtor = debtors[0];
+    if (!creditor || !debtor) break;
+    const amount = Math.min(creditor.net, debtor.net);
+    transfers.push({ from: debtor.id, to: creditor.id, amount });
+    creditor.net -= amount; debtor.net -= amount;
+    if (!creditor.net) creditors.shift();
+    if (!debtor.net) debtors.shift();
+  }
+  return transfers;
+}

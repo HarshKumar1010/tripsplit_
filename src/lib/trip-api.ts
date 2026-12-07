@@ -104,10 +104,17 @@ export function subscribeRoute(tripId: string, onChange: () => void, onStatus: (
 }
 
 export async function addExpense(tripId: string, e: Omit<Expense, "id" | "splits">, splits: Split[]) {
-  const row = must(await db(tripId).from("expenses").insert({ trip_id: tripId, ...e }).select().single());
-  check(await db(tripId).from("expense_splits").insert(splits.filter((s) => s.share_paise !== 0).map((s) => ({ ...s, expense_id: row.id }))));
+  must(await db(tripId).rpc("save_trip_expense", { _trip_id: tripId, _expense: e, _splits: splits }));
 }
 export async function deleteExpense(tripId: string, id: string) { check(await db(tripId).from("expenses").delete().eq("id", id)); }
+
+export function subscribeExpenses(tripId: string, onChange: () => void, onStatus: (status: string) => void) {
+  const client = db(tripId);
+  const channel = client.channel(`trip-expenses:${tripId}`, { config: { private: true } })
+    .on("broadcast", { event: "expenses_changed" }, onChange)
+    .subscribe(onStatus);
+  return () => { void client.removeChannel(channel); };
+}
 
 export async function createDemoTrip(): Promise<string> {
   const year = new Date().getFullYear();

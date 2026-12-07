@@ -8,6 +8,7 @@ import { RouteTab } from "@/components/trip/RouteTab";
 import { ExpensesTab } from "@/components/trip/ExpensesTab";
 import { BalancesTab, SettlementTab } from "@/components/trip/BalancesTab";
 import { Button } from "@/components/ui/button";
+import { useExpensesRealtime } from "@/hooks/use-expenses-realtime";
 
 export const tripQuery = (tripId: string) => queryOptions({ queryKey: ["trip", tripId], queryFn: () => loadTrip(tripId), refetchInterval: 5000 });
 
@@ -55,6 +56,7 @@ function TripPage() {
   const navigate = Route.useNavigate();
   const qc = useQueryClient();
   const { data } = useSuspenseQuery(tripQuery(tripId));
+  const expensesLive = useExpensesRealtime(tripId);
   const [meId, setMeId] = useState<string | null>(null);
 
   useEffect(() => { setMeId(getMe(tripId)); }, [tripId]);
@@ -77,8 +79,8 @@ function TripPage() {
       </nav>
       <main className="mx-auto max-w-5xl px-4 py-6">
         {tab === "route" && <RouteTab {...ctx} />}
-        {tab === "expenses" && <ExpensesTab {...ctx} />}
-        {tab === "balances" && <BalancesTab {...ctx} />}
+        {tab === "expenses" && <ExpensesTab {...ctx} live={expensesLive} />}
+        {tab === "balances" && <BalancesTab {...ctx} live={expensesLive} />}
         {tab === "settle" && <SettlementTab {...ctx} />}
       </main>
     </div>
