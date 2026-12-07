@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- No user accounts: trips are opened by link/join code; tables use open anon RLS policies. Why: frictionless access was a product requirement.
+- Money is stored and computed as integer paise (`src/lib/money.ts`); never floats. Why: exact settlement.
+- Data access runs from the browser via the Supabase client in `src/lib/trip-api.ts`; live updates via postgres_changes on all trip tables.
+- "Current member" is a per-trip localStorage preference only, not a security boundary.

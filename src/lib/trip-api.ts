@@ -1,0 +1,121 @@
+import { supabase } from "@/integrations/supabase/client";
+import { equalSplit, genJoinCode, type Expense, type Member, type Split } from "./money";
+
+export type Trip = { id: string; name: string; origin: string; destination: string; start_date: string; end_date: string; base_currency: string; join_code: string; status: string };
+export type Stop = { id: string; trip_id: string; order_index: number; city_name: string; arrival_datetime: string | null; departure_datetime: string | null; stay_duration: string | null; notes: string | null; travel_mode_to_next: string | null };
+export type TripData = { trip: Trip; members: Member[]; stops: Stop[]; expenses: Expense[] };
+
+const sessionKey = (tripId: string) => `tripsplit:me:${tripId}`;
+export const getMe = (tripId: string) => (typeof window === "undefined" ? null : localStorage.getItem(sessionKey(tripId)));
+export const setMe = (tripId: string, memberId: string) => localStorage.setItem(sessionKey(tripId), memberId);
+
+function must<T>(r: { data: T; error: { message: string } | null }): NonNullable<T> {
+  if (r.error) throw new Error(r.error.message);
+  if (r.data == null) throw new Error("Not found");
+  return r.data as NonNullable<T>;
+}
+
+export async function loadTrip(tripId: string): Promise<TripData> {
+  const [t, m, s, e] = await Promise.all([
+    supabase.from("trips").select("*").eq("id", tripId).single(),
+    supabase.from("trip_members").select("*").eq("trip_id", tripId).order("joined_at"),
+    supabase.from("stops").select("*").eq("trip_id", tripId).order("order_index"),
+    supabase.from("expenses").select("*, expense_splits(member_id, share_paise)").eq("trip_id", tripId).order("expense_date", { ascending: false }),
+  ]);
+  const expenses = must(e).map((x) => {
+    const { expense_splits, ...rest } = x;
+    return { ...rest, amount_paise: Number(rest.amount_paise), splits: expense_splits.map((sp) => ({ member_id: sp.member_id, share_paise: Number(sp.share_paise) })) };
+  });
+  return { trip: must(t), members: must(m), stops: must(s), expenses };
+}
+
+export async function createTrip(input: { name: string; origin: string; destination: string; start_date: string; end_date: string; base_currency: string; your_name: string }) {
+  const trip = must(await supabase.from("trips").insert({ name: input.name, origin: input.origin, destination: input.destination, start_date: input.start_date, end_date: input.end_date, base_currency: input.base_currency, join_code: genJoinCode() }).select().single());
+  const me = must(await supabase.from("trip_members").insert({ trip_id: trip.id, name: input.your_name, role: "admin", joined_at: new Date(input.start_date).toISOString() }).select().single());
+  check(await supabase.from("stops").insert([
+    { trip_id: trip.id, order_index: 0, city_name: input.origin, departure_datetime: new Date(input.start_date).toISOString() },
+    { trip_id: trip.id, order_index: 1, city_name: input.destination, arrival_datetime: new Date(input.end_date).toISOString() },
+  ]));
+  setMe(trip.id, me.id);
+  return trip.id;
+}
+
+export async function findTripByCode(code: string) {
+  const r = await supabase.from("trips").select("id").eq("join_code", code.trim().toUpperCase()).maybeSingle();
+  if (r.error) throw new Error(r.error.message);
+  return r.data?.id ?? null;
+}
+
+export async function joinTrip(code: string, name: string, joinDate: string) {
+  const tripId = await findTripByCode(code);
+  if (!tripId) throw new Error("No trip found with that code");
+  const me = must(await supabase.from("trip_members").insert({ trip_id: tripId, name, role: "member", joined_at: new Date(joinDate).toISOString() }).select().single());
+  setMe(tripId, me.id);
+  return tripId;
+}
+
+export async function addMember(tripId: string, name: string, joinedAt: string) {
+  const r = await supabase.from("trip_members").insert({ trip_id: tripId, name, role: "member", joined_at: new Date(joinedAt).toISOString() });
+  if (r.error) throw new Error(r.error.message);
+}
+export async function markLeft(memberId: string, leftAt: string | null) {
+  check(await supabase.from("trip_members").update({ left_at: leftAt ? new Date(leftAt).toISOString() : null, is_active: !leftAt }).eq("id", memberId));
+}
+export async function setTripStatus(tripId: string, status: "active" | "closed") {
+  check(await supabase.from("trips").update({ status }).eq("id", tripId));
+}
+
+export async function saveStop(stop: Omit<Stop, "id"> & { id?: string }) {
+  if (stop.id) check(await supabase.from("stops").update(stop).eq("id", stop.id));
+  else check(await supabase.from("stops").insert(stop));
+}
+export async function deleteStop(id: string) { check(await supabase.from("stops").delete().eq("id", id)); }
+
+export async function addExpense(tripId: string, e: Omit<Expense, "id" | "splits">, splits: Split[]) {
+  const row = must(await supabase.from("expenses").insert({ trip_id: tripId, ...e }).select().single());
+  check(await supabase.from("expense_splits").insert(splits.filter((s) => s.share_paise !== 0).map((s) => ({ ...s, expense_id: row.id }))));
+}
+export async function deleteExpense(id: string) { check(await supabase.from("expenses").delete().eq("id", id)); }
+
+export async function createDemoTrip(): Promise<string> {
+  const year = new Date().getFullYear();
+  const d = (day: number, h = 10) => new Date(Date.UTC(year, 1, 9 + day, h - 6, 30)).toISOString();
+  const trip = must(await supabase.from("trips").insert({ name: "Rajasthan Royal Road Trip", origin: "Delhi", destination: "Udaipur", start_date: d(1).slice(0, 10), end_date: d(6).slice(0, 10), base_currency: "INR", join_code: genJoinCode() }).select().single());
+  const ms = must(await supabase.from("trip_members").insert([
+    { trip_id: trip.id, name: "Aman", role: "admin", joined_at: d(1, 6) },
+    { trip_id: trip.id, name: "Riya", role: "member", joined_at: d(1, 6) },
+    { trip_id: trip.id, name: "Karan", role: "member", joined_at: d(1, 6) },
+    { trip_id: trip.id, name: "Neha", role: "member", joined_at: d(4, 8) },
+  ]).select());
+  const id = (n: string) => ms.find((x) => x.name === n)!.id;
+  check(await supabase.from("stops").insert([
+    { trip_id: trip.id, order_index: 0, city_name: "Delhi", departure_datetime: d(1, 6), stay_duration: "Start", notes: "Meet at Connaught Place", travel_mode_to_next: "car" },
+    { trip_id: trip.id, order_index: 1, city_name: "Jaipur", arrival_datetime: d(1, 12), departure_datetime: d(3, 9), stay_duration: "2 nights", notes: "Amber Fort, Hawa Mahal", travel_mode_to_next: "car" },
+    { trip_id: trip.id, order_index: 2, city_name: "Pushkar", arrival_datetime: d(3, 12), departure_datetime: d(4, 14), stay_duration: "1 night", notes: "Neha joins here · Lake ghats", travel_mode_to_next: "bus" },
+    { trip_id: trip.id, order_index: 3, city_name: "Udaipur", arrival_datetime: d(4, 20), departure_datetime: d(6, 18), stay_duration: "2 nights", notes: "City Palace, Lake Pichola boat ride", travel_mode_to_next: null },
+  ]));
+  const all = ms.map((m) => m.id);
+  const core = [id("Aman"), id("Riya"), id("Karan")];
+  const exps: { title: string; amt: number; cat: string; day: number; by: string; who: string[]; upfront?: boolean }[] = [
+    { title: "Car rental (6 days)", amt: 1800000, cat: "transport", day: 1, by: "Aman", who: all, upfront: true },
+    { title: "Highway breakfast", amt: 120000, cat: "food", day: 1, by: "Riya", who: core },
+    { title: "Jaipur hotel (2 nights)", amt: 960000, cat: "stay", day: 1, by: "Karan", who: core },
+    { title: "Amber Fort tickets", amt: 300000, cat: "activities", day: 2, by: "Aman", who: core },
+    { title: "Johari Bazaar dinner", amt: 245000, cat: "food", day: 2, by: "Riya", who: core },
+    { title: "Pushkar guesthouse", amt: 420000, cat: "stay", day: 3, by: "Aman", who: core },
+    { title: "Bus to Udaipur", amt: 280000, cat: "transport", day: 4, by: "Karan", who: all },
+    { title: "Udaipur lake hotel (2 nights)", amt: 1440000, cat: "stay", day: 4, by: "Neha", who: all },
+    { title: "Lake Pichola boat ride", amt: 160000, cat: "activities", day: 5, by: "Riya", who: all },
+    { title: "Rooftop dinner", amt: 368000, cat: "food", day: 5, by: "Neha", who: all },
+    { title: "Block-print souvenirs", amt: 150000, cat: "shopping", day: 6, by: "Karan", who: all },
+  ];
+  for (const x of exps) {
+    await addExpense(trip.id, { title: x.title, amount_paise: x.amt, category: x.cat, expense_date: d(x.day, 19), paid_by_member_id: id(x.by), split_type: "equal", is_upfront_fixed: !!x.upfront }, equalSplit(x.amt, x.who));
+  }
+  setMe(trip.id, id("Aman"));
+  return trip.id;
+}
+
+function check(r: { error: { message: string } | null }) {
+  if (r.error) throw new Error(r.error.message);
+}
