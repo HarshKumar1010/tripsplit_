@@ -102,3 +102,35 @@ export function settle(nets: { id: string; net: number }[]): Transfer[] {
   }
   return transfers;
 }
+export function localDay(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** End-of-trip analytics in integer subunits. Percentages are basis points (1/100 %) via largest remainder so they total 10000. */
+export function tripAnalytics(members: Member[], expenses: Expense[]) {
+  const total = expenses.reduce((sum, e) => { assertPaise(e.amount_paise); return sum + e.amount_paise; }, 0);
+  const cats = new Map<string, number>();
+  const days = new Map<string, number>();
+  for (const e of expenses) {
+    cats.set(e.category, (cats.get(e.category) ?? 0) + e.amount_paise);
+    const day = localDay(e.expense_date);
+    days.set(day, (days.get(day) ?? 0) + e.amount_paise);
+  }
+  const catList = [...cats.entries()].map(([category, amount]) => ({ category, amount })).sort((a, b) => b.amount - a.amount || a.category.localeCompare(b.category));
+  const raw = catList.map((c) => (total ? (c.amount * 10000) / total : 0));
+  const bps = raw.map(Math.floor);
+  let left = total ? 10000 - bps.reduce((a, b) => a + b, 0) : 0;
+  raw.map((r, i) => ({ i, frac: r - Math.floor(r) })).sort((a, b) => b.frac - a.frac || a.i - b.i).forEach(({ i }) => { if (left > 0) { bps[i] = (bps[i] ?? 0) + 1; left--; } });
+  const balances = computeBalances(members, expenses);
+  const transfers = settle(balances.map((b) => ({ id: b.member.id, net: b.net })));
+  return {
+    total,
+    averagePerPerson: members.length ? Math.round(total / members.length) : 0,
+    transactions: expenses.length,
+    categories: catList.map((c, i) => ({ ...c, basisPoints: bps[i] ?? 0 })),
+    days: [...days.entries()].map(([day, amount]) => ({ day, amount })).sort((a, b) => a.day.localeCompare(b.day)),
+    balances,
+    transfers,
+  };
+}
