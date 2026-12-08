@@ -1,4 +1,5 @@
 # TripSplit
+**Live Demo :** https://tripsplit-psi-drab.vercel.app/
 
 A collaborative group trip planner and deterministic expense splitter built with TanStack Start, React, Tailwind CSS, and Supabase. Friends can join a trip with a 6-character join code (no accounts or passwords required), plan a shared multi-stop itinerary on an interactive map, log expenses in real time with late-joiner and early-exit fairness, and settle up with the minimum number of transfers.
 
