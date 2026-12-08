@@ -9,6 +9,8 @@ import { deleteStop, setTravelMode, type Stop } from "@/lib/trip-api";
 import { orderedStops, TRAVEL_MODES, type TravelMode } from "@/lib/route-stops";
 import { useRouteRealtime } from "@/hooks/use-route-realtime";
 import { StopForm } from "./StopForm";
+import { RouteMap } from "./RouteMap";
+import { StopGuideButton } from "./StopGuide";
 import { fmtDateTime, type TabProps } from "./types";
 
 const ICONS = { car: Car, bus: Bus, train: TrainFront, flight: Plane, bike: Bike, walk: Footprints } as const;
@@ -37,6 +39,7 @@ export function RouteTab({ data, refresh }: TabProps) {
         </div>
         <Button size="sm" onClick={add}><Plus />Add Stop</Button>
       </div>
+      {stops.length > 0 && <RouteMap stops={stops} />}
       <ol aria-label="Trip stops" className="relative">
         {stops.map((s, i) => {
           const next = stops[i + 1];
@@ -59,7 +62,7 @@ export function RouteTab({ data, refresh }: TabProps) {
                   <div><dt className="text-xs text-muted-foreground">Planned departure</dt><dd className="mt-1 break-words font-medium">{fmtDateTime(s.departure_datetime)}</dd></div>
                   <div><dt className="text-xs text-muted-foreground">Stay duration</dt><dd className="mt-1 break-words font-medium">{s.stay_duration || "—"}</dd></div>
                 </dl>
-                <div className="mt-4 border-t pt-3"><p className="text-xs text-muted-foreground">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.notes || "—"}</p></div>
+                <div className="mt-4 border-t pt-3"><p className="text-xs text-muted-foreground">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-sm">{s.notes || "—"}</p><StopGuideButton stop={s} /></div>
               </Card>
               {next && <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-5">
                 <TravelConnector stop={s} next={next} tripId={data.trip.id} refresh={refresh} />

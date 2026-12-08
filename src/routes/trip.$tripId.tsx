@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Route as RouteIcon, Receipt, Scale, PieChart } from "lucide-react";
+import { Route as RouteIcon, Receipt, Scale, PieChart, Lock } from "lucide-react";
 import { getMe, loadTrip } from "@/lib/trip-api";
 import { TripHeader } from "@/components/trip/TripHeader";
 import { RouteTab } from "@/components/trip/RouteTab";
@@ -67,6 +67,23 @@ function TripPage() {
   return (
     <div className="min-h-screen pb-24 sm:pb-10">
       <TripHeader {...ctx} onSwitch={setMeId} />
+      {data.trip.status === "closed" && (
+        <div role="status" className="border-b border-warning/40 bg-warning/15 text-foreground">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-sm">
+            <div className="flex items-center gap-2 font-medium">
+              <Lock className="size-4 shrink-0 text-warning" />
+              <span>
+                <strong>Trip Closed</strong> — Expenses are locked and cannot be added, edited, or deleted.
+              </span>
+            </div>
+            {tab !== "settle" && (
+              <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => navigate({ search: { tab: "settle" }, replace: true })}>
+                View Settlement
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
       <nav className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:top-auto max-sm:border-t max-sm:border-b-0">
         <div className="mx-auto grid max-w-5xl grid-cols-4">
           {TABS.map((t) => (

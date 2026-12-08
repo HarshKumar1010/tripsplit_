@@ -41,6 +41,10 @@ export function ExpenseForm({ data, me, refresh, close }: TabProps & { close: ()
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (data.trip.status === "closed") {
+      toast.error("Trip is closed. Reopen the trip to modify expenses.");
+      return;
+    }
     if (saving || !canSave) return;
     setSaving(true);
     try {

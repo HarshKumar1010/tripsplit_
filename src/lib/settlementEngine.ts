@@ -122,15 +122,93 @@ export function tripAnalytics(members: Member[], expenses: Expense[]) {
   const bps = raw.map(Math.floor);
   let left = total ? 10000 - bps.reduce((a, b) => a + b, 0) : 0;
   raw.map((r, i) => ({ i, frac: r - Math.floor(r) })).sort((a, b) => b.frac - a.frac || a.i - b.i).forEach(({ i }) => { if (left > 0) { bps[i] = (bps[i] ?? 0) + 1; left--; } });
+  const rawTenths = catList.map((c) => (total ? (c.amount * 1000) / total : 0));
+  const tenths = rawTenths.map(Math.floor);
+  let leftTenths = total ? 1000 - tenths.reduce((a, b) => a + b, 0) : 0;
+  rawTenths.map((r, i) => ({ i, frac: r - Math.floor(r) })).sort((a, b) => b.frac - a.frac || a.i - b.i).forEach(({ i }) => { if (leftTenths > 0) { tenths[i] = (tenths[i] ?? 0) + 1; leftTenths--; } });
   const balances = computeBalances(members, expenses);
   const transfers = settle(balances.map((b) => ({ id: b.member.id, net: b.net })));
   return {
     total,
     averagePerPerson: members.length ? Math.round(total / members.length) : 0,
     transactions: expenses.length,
-    categories: catList.map((c, i) => ({ ...c, basisPoints: bps[i] ?? 0 })),
+    categories: catList.map((c, i) => ({ ...c, basisPoints: bps[i] ?? 0, percentage: (tenths[i] ?? 0) / 10 })),
     days: [...days.entries()].map(([day, amount]) => ({ day, amount })).sort((a, b) => a.day.localeCompare(b.day)),
     balances,
     transfers,
   };
+}
+
+export type TripAnalyticsReport = ReturnType<typeof tripAnalytics>;
+
+const defaultMoney = (paise: number, currency: string) => `${currency} ${(paise / 100).toFixed(2)}`;
+
+/** Format a WhatsApp-ready settlement summary from deterministic analytics. */
+export function formatSettlementSummary(opts: {
+  tripName: string;
+  currency: string;
+  report: TripAnalyticsReport;
+  memberNames: Record<string, string>;
+  formatAmount?: (paise: number, currency: string) => string;
+}): string {
+  const { tripName, currency, report, memberNames, formatAmount = defaultMoney } = opts;
+  const nameOf = (id: string) => memberNames[id] ?? "Former member";
+  const lines = [
+    `*${tripName}* — settlement`,
+    `Total spent: ${formatAmount(report.total, currency)} · ${report.transactions} expenses · Avg/person: ${formatAmount(report.averagePerPerson, currency)}`,
+    "",
+  ];
+  if (!report.transfers.length) lines.push("Everyone is settled ✅");
+  else report.transfers.forEach((t, i) => lines.push(`${i + 1}. ${nameOf(t.from)} pays ${nameOf(t.to)} ${formatAmount(t.amount, currency)}`));
+  lines.push("", "Split with TripSplit");
+  return lines.join("\n");
+}
+
+const csvCell = (v: string | number) => {
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+};
+const csvAmt = (paise: number) => (paise / 100).toFixed(2);
+
+/** Format a complete deterministic CSV report from trip analytics and expenses. */
+export function formatSettlementCsv(opts: {
+  tripName: string;
+  currency: string;
+  report: TripAnalyticsReport;
+  expenses: Expense[];
+  memberNames: Record<string, string>;
+}): string {
+  const { tripName, currency, report, expenses, memberNames } = opts;
+  const nameOf = (id: string) => memberNames[id] ?? "Former member";
+  const rows: (string | number)[][] = [
+    ["Trip", tripName],
+    ["Currency", currency],
+    ["Total Trip Cost", csvAmt(report.total)],
+    ["Average Spend Per Person", csvAmt(report.averagePerPerson)],
+    ["Total Expenses", report.transactions],
+    ["Simplified Transfers", report.transfers.length],
+    [],
+    ["Category", "Amount", "Percentage (%)"],
+    ...report.categories.map((c) => [c.category, csvAmt(c.amount), c.percentage.toFixed(1)]),
+    [],
+    ["Day", "Amount"],
+    ...report.days.map((d) => [d.day, csvAmt(d.amount)]),
+    [],
+    ["Member", "Paid", "Consumed", "Net"],
+    ...report.balances.map((b) => [b.member.name, csvAmt(b.paid), csvAmt(b.share), csvAmt(b.net)]),
+    [],
+    ["From", "To", "Amount"],
+    ...report.transfers.map((t) => [nameOf(t.from), nameOf(t.to), csvAmt(t.amount)]),
+    [],
+    ["Date", "Title", "Category", "Paid by", "Amount", "Split among"],
+    ...expenses.map((e) => [
+      e.expense_date.slice(0, 10),
+      e.title,
+      e.category,
+      nameOf(e.paid_by_member_id),
+      csvAmt(e.amount_paise),
+      e.splits.map((s) => `${nameOf(s.member_id)} ${csvAmt(s.share_paise)}`).join("; "),
+    ]),
+  ];
+  return rows.map((row) => row.map(csvCell).join(",")).join("\n");
 }

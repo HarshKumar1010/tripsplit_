@@ -9,6 +9,8 @@ export type Stop = { id: string; trip_id: string; order_index: number; city_name
 export type TripData = { trip: Trip; members: Member[]; stops: Stop[]; expenses: Expense[] };
 
 const clients = new Map<string, SupabaseClient<Database>>();
+const tripStatusCache = new Map<string, string>();
+
 /** Client scoped to one trip: the database only returns rows for the trip id sent in x-trip-id. */
 function db(tripId: string) {
   let c = clients.get(tripId);
@@ -43,13 +45,16 @@ export async function loadTrip(tripId: string): Promise<TripData> {
     const { expense_splits, ...rest } = x;
     return { ...rest, amount_paise: Number(rest.amount_paise), splits: expense_splits.map((sp) => ({ member_id: sp.member_id, share_paise: Number(sp.share_paise) })) };
   });
-  return { trip: must(t), members: must(m), stops: must(s), expenses };
+  const trip = must(t);
+  tripStatusCache.set(trip.id, trip.status);
+  return { trip, members: must(m), stops: must(s), expenses };
 }
 
 export async function createTrip(input: { name: string; origin: string; destination: string; start_date: string; end_date: string; base_currency: string; your_name: string }) {
   const newId = crypto.randomUUID();
   const c = db(newId);
   const trip = must(await c.from("trips").insert({ id: newId, name: input.name, origin: input.origin, destination: input.destination, start_date: input.start_date, end_date: input.end_date, base_currency: input.base_currency, join_code: genJoinCode() }).select().single());
+  tripStatusCache.set(trip.id, trip.status);
   const me = must(await c.from("trip_members").insert({ trip_id: trip.id, name: input.your_name, role: "admin", joined_at: new Date(input.start_date).toISOString() }).select().single());
   check(await c.from("stops").insert([
     { trip_id: trip.id, order_index: 0, city_name: input.origin, departure_datetime: new Date(input.start_date).toISOString() },
@@ -82,6 +87,7 @@ export async function markLeft(tripId: string, memberId: string, leftAt: string 
 }
 export async function setTripStatus(tripId: string, status: "active" | "closed") {
   check(await db(tripId).from("trips").update({ status }).eq("id", tripId));
+  tripStatusCache.set(tripId, status);
 }
 
 export async function saveStop(stop: Omit<Stop, "id" | "order_index"> & { id?: string }, beforeId: string | null = null) {
@@ -103,10 +109,31 @@ export function subscribeRoute(tripId: string, onChange: () => void, onStatus: (
   return () => { void client.removeChannel(channel); };
 }
 
+async function assertTripOpen(tripId: string) {
+  if (tripStatusCache.get(tripId) === "closed") {
+    throw new Error("Trip is closed. Reopen the trip to modify expenses.");
+  }
+  const client = db(tripId);
+  if (typeof client.from === "function") {
+    const { data, error } = await client.from("trips").select("status").eq("id", tripId).single();
+    if (error) throw new Error(error.message);
+    if (data?.status) {
+      tripStatusCache.set(tripId, data.status);
+      if (data.status === "closed") {
+        throw new Error("Trip is closed. Reopen the trip to modify expenses.");
+      }
+    }
+  }
+}
+
 export async function addExpense(tripId: string, e: Omit<Expense, "id" | "splits">, splits: Split[]) {
+  await assertTripOpen(tripId);
   must(await db(tripId).rpc("save_trip_expense", { _trip_id: tripId, _expense: e, _splits: splits }));
 }
-export async function deleteExpense(tripId: string, id: string) { check(await db(tripId).from("expenses").delete().eq("id", id)); }
+export async function deleteExpense(tripId: string, id: string) {
+  await assertTripOpen(tripId);
+  check(await db(tripId).from("expenses").delete().eq("id", id));
+}
 
 export function subscribeExpenses(tripId: string, onChange: () => void, onStatus: (status: string) => void) {
   const client = db(tripId);
@@ -122,6 +149,7 @@ export async function createDemoTrip(): Promise<string> {
   const newId = crypto.randomUUID();
   const c = db(newId);
   const trip = must(await c.from("trips").insert({ id: newId, name: "Rajasthan Royal Road Trip", origin: "Delhi", destination: "Udaipur", start_date: d(1).slice(0, 10), end_date: d(6).slice(0, 10), base_currency: "INR", join_code: genJoinCode() }).select().single());
+  tripStatusCache.set(trip.id, trip.status);
   const ms = must(await c.from("trip_members").insert([
     { trip_id: trip.id, name: "Aman", role: "admin", joined_at: d(1, 6) },
     { trip_id: trip.id, name: "Riya", role: "member", joined_at: d(1, 6) },
