@@ -8,6 +8,9 @@ export type Trip = { id: string; name: string; origin: string; destination: stri
 export type Stop = { id: string; trip_id: string; order_index: number; city_name: string; arrival_datetime: string | null; departure_datetime: string | null; stay_duration: string | null; notes: string | null; travel_mode_to_next: string | null };
 export type TripData = { trip: Trip; members: Member[]; stops: Stop[]; expenses: Expense[] };
 
+const DEFAULT_SUPABASE_URL = "https://c--9935fb5f-4173-4c8a-9b54-5ad51fdb023f-prod.lovable.cloud";
+const DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_A-lBewznU7UAr2tiqykShw_0rqbYJlT";
+
 const clients = new Map<string, SupabaseClient<Database>>();
 const tripStatusCache = new Map<string, string>();
 
@@ -15,7 +18,9 @@ const tripStatusCache = new Map<string, string>();
 function db(tripId: string) {
   let c = clients.get(tripId);
   if (!c) {
-    c = createClient<Database>(import.meta.env['VITE_SUPABASE_URL'] as string, import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] as string, {
+    const supabaseUrl = (import.meta.env["VITE_SUPABASE_URL"] as string | undefined) || DEFAULT_SUPABASE_URL;
+    const supabaseKey = (import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as string | undefined) || DEFAULT_SUPABASE_PUBLISHABLE_KEY;
+    c = createClient<Database>(supabaseUrl, supabaseKey, {
       auth: { persistSession: false, autoRefreshToken: false, storageKey: `tripsplit-${tripId}` },
       global: { headers: { "x-trip-id": tripId } },
     });
